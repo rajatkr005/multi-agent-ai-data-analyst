@@ -136,7 +136,7 @@ def cleaner_adapter(df, question, previous):
 
     findings = inspect_data_quality(df)
 
-    plan = cleaning_strategy_agent(findings)
+    plan = cleaning_strategy_agent(df = df, findings = findings)
 
     return {
         "status": "ready_for_review",

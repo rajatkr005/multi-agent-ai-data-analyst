@@ -2,10 +2,10 @@
 from pathlib import Path
 
 
-REPORT_DIR = Path("outputs/reports")
+REPORT_DIR = Path("outputs") / "reports"
 
 
-def save_analysis_report(report_markdown: str):
+def save_analysis_report(report_markdown: str) -> dict:
     """Save a generated analysis report as a Markdown file."""
 
     if not isinstance(report_markdown, str):

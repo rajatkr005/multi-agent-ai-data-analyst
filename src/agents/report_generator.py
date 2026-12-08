@@ -13,9 +13,10 @@ def create_report_tools():
 
     @tool
     def save_report(report_markdown: str) -> str:
-        """Save the completed data analysis report as a Markdown file.
-        Pass the complete report content in Markdown format."""
+        """Save the complete data analysis report as Markdown."""
+
         result = save_analysis_report(report_markdown)
+
         return json.dumps(result, default=str)
 
     return [save_report]
@@ -27,10 +28,8 @@ def report_generator_agent(
     user_question="Generate a comprehensive data analysis report.",
 ):
     """
-    Generate a report using the dataset and verified agent outputs.
-
-    agent_results should contain outputs from the Profiler,
-    Cleaner, Analyst, Visualizer and Anomaly Detector.
+    Generate a report using dataset information
+    and the outputs of previous agents.
     """
 
     llm = get_llm()
@@ -39,7 +38,7 @@ def report_generator_agent(
 
     schema = understand_schema(df)
 
-    # Build a compact dataset summary.
+    # Compact deterministic dataset summary.
     dataset_summary = {
         "shape": list(df.shape),
         "columns": df.columns.tolist(),
@@ -55,28 +54,27 @@ def report_generator_agent(
         "duplicate_rows": int(df.duplicated().sum()),
     }
 
-    # Combine outputs from previous agents.
     context = {
         "dataset_summary": dataset_summary,
         "dataset_schema": schema,
         "previous_agent_results": agent_results or {},
     }
 
+    context_json = json.dumps(context, default=str)
+
     system_prompt = f"""
 You are a professional Data Analysis Report Generator.
 
-YOUR INPUT:
-You will receive dataset information and results from
-other specialized AI agents.
+DATASET INFORMATION AND PREVIOUS AGENT RESULTS:
 
-DATASET AND AGENT RESULTS:
-{json.dumps(context, default=str)}
+{context_json}
 
-YOUR RESPONSIBILITIES:
+YOUR TASK:
 
-Create a professional, comprehensive Markdown report.
+Create a comprehensive Markdown report using the
+available dataset information and previous agent results.
 
-Use the following sections:
+Use these sections:
 
 1. Executive Summary
 2. Dataset Overview
@@ -92,21 +90,25 @@ Use the following sections:
 
 IMPORTANT RULES:
 
-- Use only facts supported by the supplied dataset information
-  and agent results.
-- Never invent numerical values, findings, or chart paths.
-- Clearly identify sections where an agent result is unavailable.
-- Distinguish detected anomalies from confirmed data errors.
+- Use only facts supported by the dataset and agent results.
+- Never invent numerical values or findings.
+- Clearly identify unavailable agent results.
+- Distinguish statistical anomalies from confirmed errors.
 - Do not claim that data was cleaned unless cleaning results
-  confirm that an operation was performed.
-- Do not claim a chart exists unless visualization results
-  confirm successful generation.
-- Write in professional, understandable language.
-- Use Markdown headings, lists and tables where appropriate.
+  confirm that an operation was actually performed.
+- Do not claim that a chart exists unless its generation
+  was confirmed successful.
+- Clearly distinguish proposed cleaning from applied cleaning.
+- Do not make unsupported causal claims.
+- Use professional, understandable language.
+- Use Markdown headings, lists and tables.
 - Do not generate or execute Python code.
 
-After preparing the report, call the save_report tool
-with the complete Markdown content.
+After preparing the complete report, call the save_report
+tool with the full Markdown report.
+
+After the tool succeeds, provide a short confirmation
+including the saved report path.
 """
 
     agent = create_agent(
@@ -124,19 +126,27 @@ with the complete Markdown content.
         ]
     })
 
-    messages = result["messages"]
+    messages = result.get("messages", [])
+
+    if not messages:
+        raise RuntimeError(
+            "Report Generator returned no messages."
+        )
 
     tool_results = []
 
     for message in messages:
         if getattr(message, "type", None) == "tool":
+
             tool_results.append({
-                "tool": message.name,
+                "tool": getattr(message, "name", "unknown"),
                 "result": message.content,
             })
 
+    final_message = messages[-1]
+
     return {
         "question": user_question,
-        "answer": messages[-1].content,
+        "answer": final_message.content,
         "tool_results": tool_results,
     }
